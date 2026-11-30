@@ -149,3 +149,28 @@ from sklearn.ensemble import RandomForestRegressor
 rf = RandomForestRegressor(n_estimators=300, max_depth=6, random_state=SEED).fit(Xtr, ytr)
 print("\nRandom forest test R2:", round(r2_score(yte, rf.predict(Xte)), 3))
 print(pd.Series(rf.feature_importances_, index=feats_B).sort_values(ascending=False).round(3))
+
+
+# SENSITIVITY CHECK: regression with and without outliers
+import numpy as np
+import statsmodels.formula.api as smf
+
+# Assumes df already has: danceability, log_streams
+# (if not: df["danceability"] = df["danceability_%"]; df["log_streams"] = np.log10(df["streams"]))
+
+# Original model
+model_full = smf.ols("log_streams ~ danceability", data=df).fit()
+
+# Remove outliers: keep streams within 1.5 * IQR of the log_streams quartiles
+q1, q3 = df["log_streams"].quantile([0.25, 0.75])
+iqr = q3 - q1
+df_trim = df[(df["log_streams"] >= q1 - 1.5 * iqr) &
+             (df["log_streams"] <= q3 + 1.5 * iqr)]
+
+model_trim = smf.ols("log_streams ~ danceability", data=df_trim).fit()
+
+# Compare
+for name, m in [("All tracks", model_full), ("Outliers removed", model_trim)]:
+    lo, hi = m.conf_int().loc["danceability"]
+    print(f"{name}: n={int(m.nobs)}, coef={m.params['danceability']:.4f}, "
+          f"p={m.pvalues['danceability']:.3f}, 95% CI [{lo:.4f}, {hi:.4f}]")
